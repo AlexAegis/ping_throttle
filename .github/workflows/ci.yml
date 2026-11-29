@@ -19,6 +19,7 @@ env:
   CARGO_NET_RETRY: 10
   CI: 1
   RUST_BACKTRACE: short
+  RUSTDOCFLAGS: "-D warnings"
   RUSTFLAGS: "-D warnings -W unreachable-pub -W rust-2024-compatibility"
   RUSTUP_MAX_RETRIES: 10
 
@@ -39,6 +40,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
       - name: build
         run: cargo build --locked --all-targets --all-features
+      - name: doc
+        run: cargo doc --no-deps --locked --all-features
   test:
     runs-on: ubuntu-latest
     steps:
@@ -55,7 +58,6 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - *cache
       - name: format
         run: cargo fmt --all -- --check
   clippy:
