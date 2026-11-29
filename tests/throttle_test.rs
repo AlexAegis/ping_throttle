@@ -215,8 +215,8 @@ fn should_wait_for_a_batch_with_the_longest_possible_wait() {
 	}
 	assert_eq!(throttle.due(), None);
 	assert_eq!(throttle.take_ping(start + seconds(500)), None);
-	throttle.arrive("e", start + seconds(40));
-	assert_eq!(throttle.due(), Some(start + seconds(40)));
+	throttle.arrive("e", start + seconds(540));
+	assert_eq!(throttle.due(), Some(start + seconds(540)));
 }
 
 #[test]
@@ -298,6 +298,90 @@ fn should_keep_the_quiet_time_and_the_waiting_events_at_a_new_cadence() {
 		Some(Ping {
 			keys: vec!["b", "c", "d"],
 			at: start + seconds(15)
+		})
+	);
+}
+
+#[test]
+fn should_be_due_at_once_after_a_ping_with_a_zero_quiet_time() {
+	let start = Instant::now();
+	let mut throttle = Throttle::new(Cadence {
+		quiet_time: Duration::ZERO,
+		..CADENCE
+	});
+	throttle.arrive("a", start);
+	assert!(throttle.take_ping(start).is_some());
+	throttle.arrive("b", start);
+	assert_eq!(throttle.due(), Some(start));
+	assert_eq!(
+		throttle.take_ping(start),
+		Some(Ping {
+			keys: vec!["b"],
+			at: start
+		})
+	);
+	throttle.arrive("c", start + seconds(1));
+	assert_eq!(throttle.due(), Some(start + seconds(1)));
+}
+
+#[test]
+fn should_be_due_at_the_end_of_the_quiet_time_with_a_zero_longest_wait() {
+	let start = Instant::now();
+	let mut throttle = Throttle::new(Cadence {
+		longest_wait: Duration::ZERO,
+		..CADENCE
+	});
+	throttle.arrive("a", start);
+	assert!(throttle.take_ping(start).is_some());
+	throttle.arrive("b", start + seconds(5));
+	assert_eq!(throttle.due(), Some(start + seconds(30)));
+	assert_eq!(throttle.take_ping(start + seconds(29)), None);
+	assert_eq!(
+		throttle.take_ping(start + seconds(30)),
+		Some(Ping {
+			keys: vec!["b"],
+			at: start + seconds(30)
+		})
+	);
+}
+
+#[test]
+fn should_not_ping_before_the_quiet_time_ends_when_longest_wait_is_shorter() {
+	let start = Instant::now();
+	let mut throttle = Throttle::new(Cadence {
+		quiet_time: seconds(30),
+		batch_size: 4,
+		longest_wait: seconds(10),
+	});
+	throttle.arrive("a", start);
+	assert!(throttle.take_ping(start).is_some());
+	throttle.arrive("b", start + seconds(5));
+	assert_eq!(throttle.due(), Some(start + seconds(30)));
+	assert_eq!(throttle.take_ping(start + seconds(29)), None);
+	throttle.leave(&"b");
+	throttle.arrive("c", start + seconds(29));
+	assert_eq!(throttle.due(), Some(start + seconds(39)));
+}
+
+#[test]
+fn should_accept_a_key_again_after_its_ping() {
+	let start = Instant::now();
+	let mut throttle = Throttle::new(CADENCE);
+	throttle.arrive("a", start);
+	assert_eq!(
+		throttle.take_ping(start),
+		Some(Ping {
+			keys: vec!["a"],
+			at: start
+		})
+	);
+	throttle.arrive("a", start + seconds(5));
+	assert_eq!(throttle.due(), Some(start + seconds(125)));
+	assert_eq!(
+		throttle.take_ping(start + seconds(125)),
+		Some(Ping {
+			keys: vec!["a"],
+			at: start + seconds(125)
 		})
 	);
 }

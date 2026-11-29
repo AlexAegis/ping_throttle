@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use ping_throttle::{Cadence, Notifier};
+use ping_throttle::{Cadence, Notifier, Ping};
 
 const CADENCE: Cadence = Cadence {
 	quiet_time: Duration::from_secs(30),
@@ -96,4 +96,104 @@ fn should_not_ping_for_a_new_cadence_alone() {
 		Some(start + seconds(605))
 	);
 	assert_eq!(*pings.lock().unwrap(), vec![vec!["a"]]);
+}
+
+#[test]
+fn should_drain_a_due_ping_and_start_quiet_time_with_no_subscribers() {
+	let start = Instant::now();
+	let mut notifier = Notifier::new(CADENCE);
+	notifier.arrive("a", start);
+	assert_eq!(notifier.poll(start), None);
+	notifier.arrive("b", start + seconds(5));
+	assert_eq!(
+		notifier.poll(start + seconds(5)),
+		Some(start + seconds(125))
+	);
+}
+
+#[test]
+fn should_ping_on_the_next_poll_when_a_new_cadence_makes_a_waiting_event_due() {
+	let start = Instant::now();
+	let pings = Arc::new(Mutex::new(Vec::new()));
+	let mut notifier = Notifier::new(CADENCE);
+	let seen = Arc::clone(&pings);
+	notifier.subscribe(move |ping| seen.lock().unwrap().push(ping.clone()));
+	notifier.arrive("a", start);
+	assert_eq!(notifier.poll(start), None);
+	notifier.arrive("b", start + seconds(10));
+	assert_eq!(
+		notifier.poll(start + seconds(15)),
+		Some(start + seconds(130))
+	);
+	notifier.set_cadence(Cadence {
+		quiet_time: seconds(5),
+		batch_size: 4,
+		longest_wait: seconds(120),
+	});
+	assert_eq!(notifier.poll(start + seconds(15)), None);
+	assert_eq!(
+		*pings.lock().unwrap(),
+		vec![
+			Ping {
+				keys: vec!["a"],
+				at: start,
+			},
+			Ping {
+				keys: vec!["b"],
+				at: start + seconds(15),
+			},
+		]
+	);
+}
+
+#[test]
+fn should_notify_subscribers_in_registration_order() {
+	let start = Instant::now();
+	let calls = Arc::new(Mutex::new(Vec::new()));
+	let mut notifier = Notifier::new(CADENCE);
+	for name in ["first", "second", "third"] {
+		let calls = Arc::clone(&calls);
+		notifier.subscribe(move |ping| calls.lock().unwrap().push((name, ping.keys.clone())));
+	}
+	notifier.arrive("a", start);
+	assert_eq!(notifier.poll(start), None);
+	notifier.arrive("b", start + seconds(5));
+	assert_eq!(notifier.poll(start + seconds(125)), None);
+	assert_eq!(
+		*calls.lock().unwrap(),
+		vec![
+			("first", vec!["a"]),
+			("second", vec!["a"]),
+			("third", vec!["a"]),
+			("first", vec!["b"]),
+			("second", vec!["b"]),
+			("third", vec!["b"]),
+		]
+	);
+}
+
+#[test]
+fn should_pass_the_poll_time_as_ping_at_to_subscribers() {
+	let start = Instant::now();
+	let pings = Arc::new(Mutex::new(Vec::new()));
+	let mut notifier = Notifier::new(CADENCE);
+	let seen = Arc::clone(&pings);
+	notifier.subscribe(move |ping| seen.lock().unwrap().push(ping.clone()));
+	notifier.arrive("a", start);
+	assert_eq!(notifier.poll(start + seconds(3)), None);
+	notifier.arrive("b", start + seconds(10));
+	assert_eq!(notifier.poll(start + seconds(135)), None);
+	assert_eq!(
+		*pings.lock().unwrap(),
+		vec![
+			Ping {
+				keys: vec!["a"],
+				at: start + seconds(3),
+			},
+			Ping {
+				keys: vec!["b"],
+				at: start + seconds(135),
+			},
+		]
+	);
 }
