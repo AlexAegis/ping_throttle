@@ -38,10 +38,16 @@ impl<K: PartialEq> Notifier<K> {
 		self.throttle.set_cadence(cadence);
 	}
 
+	/// Adds an event that waits for a ping, as [`Throttle::arrive`] describes.
+	///
+	/// `now` must not precede the last ping or the latest waiting event
+	/// (checked by debug assertions).
 	pub fn arrive(&mut self, key: K, now: Instant) {
 		self.throttle.arrive(key, now);
 	}
 
+	/// Removes an event that needs no ping any more, as [`Throttle::leave`]
+	/// describes.
 	pub fn leave(&mut self, key: &K) {
 		self.throttle.leave(key);
 	}
@@ -49,6 +55,9 @@ impl<K: PartialEq> Notifier<K> {
 	/// Hands a ping that is due at `now` to each subscriber. Returns the time
 	/// of the next call that can ping, or `None` while the waiting events get no
 	/// ping at any time, as [`Throttle::due`] describes.
+	///
+	/// `now` must not precede the last ping or the latest waiting event
+	/// (checked by debug assertions).
 	pub fn poll(&mut self, now: Instant) -> Option<Instant> {
 		if let Some(ping) = self.throttle.take_ping(now) {
 			for subscriber in &mut self.subscribers {

@@ -13,6 +13,11 @@ struct WaitingEvent<K> {
 ///
 /// While the oldest waiting event is one that arrived outside a quiet time, a
 /// ping is due at once. Other events are due as the [`Cadence`] describes.
+///
+/// Waiting events are stored in arrival order: [`Throttle::arrive`] and
+/// [`Throttle::leave`] take O(n) time in the number of waiting events, while
+/// [`Throttle::due`] takes O(1) time. Intended for small to moderate waiting
+/// queues.
 #[derive(Debug)]
 pub struct Throttle<K> {
 	cadence: Cadence,
@@ -39,7 +44,11 @@ impl<K: PartialEq> Throttle<K> {
 
 	/// Adds an event that waits for a ping. An event that waits already keeps
 	/// its arrival time.
+	///
+	/// `now` must not precede the last ping or the latest waiting event
+	/// (checked by debug assertions).
 	pub fn arrive(&mut self, key: K, now: Instant) {
+		self.assert_monotonic(now);
 		if self.waiting.iter().any(|event| event.key == key) {
 			return;
 		}
@@ -48,7 +57,9 @@ impl<K: PartialEq> Throttle<K> {
 
 	/// Removes an event that needs no ping any more, such as an answered one.
 	pub fn leave(&mut self, key: &K) {
-		self.waiting.retain(|event| event.key != *key);
+		if let Some(index) = self.waiting.iter().position(|event| event.key == *key) {
+			self.waiting.remove(index);
+		}
 	}
 
 	/// The time from which a ping is due. `None` while no ping can come for
@@ -81,7 +92,11 @@ impl<K: PartialEq> Throttle<K> {
 
 	/// The ping for all waiting events when one is due at `now`. The events of
 	/// a ping wait no longer, and the quiet time starts at `now`.
+	///
+	/// `now` must not precede the last ping or the latest waiting event
+	/// (checked by debug assertions).
 	pub fn take_ping(&mut self, now: Instant) -> Option<Ping<K>> {
+		self.assert_monotonic(now);
 		if self.due()? > now {
 			return None;
 		}
@@ -90,5 +105,16 @@ impl<K: PartialEq> Throttle<K> {
 			keys: self.waiting.drain(..).map(|event| event.key).collect(),
 			at: now,
 		})
+	}
+
+	fn assert_monotonic(&self, now: Instant) {
+		debug_assert!(
+			self.last_ping.is_none_or(|last| now >= last),
+			"call time must not precede the last ping",
+		);
+		debug_assert!(
+			self.waiting.last().is_none_or(|event| now >= event.since),
+			"call time must not precede the latest waiting event",
+		);
 	}
 }
