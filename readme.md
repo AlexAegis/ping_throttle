@@ -70,4 +70,5 @@ new cadence counts from the last ping. Call `poll` after `set_cadence` too: the
 time of the next ping can move.
 
 An event is a key of the caller's type, such as an ID. A key that arrives again
-while it waits keeps its first arrival time.
+while it waits keeps its first arrival time. `arrive` and `leave` take O(n) time
+in the number of waiting events, while `due` takes O(1) time.
